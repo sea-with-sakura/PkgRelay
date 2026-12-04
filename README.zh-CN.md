@@ -110,6 +110,7 @@ conda create -n torch-env python=3.12 -c pytorch -c conda-forge
 
 # pip：默认 PyPI
 pip install gpustat
+python -m pip install gpustat
 
 # pip：保留 PyTorch CUDA 官方索引；传输路径由客户端自动改写到网关
 pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
@@ -117,7 +118,7 @@ pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
 
 不要手动把 `--index-url` 改为网关地址。首次请求由网关回源并缓存；后续机器请求同一文件时直接走内网缓存。
 
-> **不支持 `python -m pip` / `python3 -m pip`。** 这类命令不会经过 PkgRelay 的 Bash 包装器，因而不保证使用中枢缓存、客户端自动升级或版本门禁。请统一使用 `pip` 或 `pip3`。
+加载了 PkgRelay 客户端的 Bash 支持 `python -m pip` 和 `python3 -m pip`，会用该命令选中的 Python 环境，并应用与 `pip` 相同的缓存和版本检查。已有客户端在网关发布新版后，先运行一次 `pip --version` 触发自动升级，再打开新的 Bash 终端。通过解释器绝对路径运行，或在未加载客户端的脚本里执行时，会直接调用 Python。
 
 ## 缓存生命周期
 

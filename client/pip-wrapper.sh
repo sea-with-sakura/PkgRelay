@@ -26,7 +26,11 @@ _pkgrelay_rewrite_pypi_url() {
 }
 
 _pkgrelay_pip() {
-  local executable="$1"; shift
+  local -a executable=("$1"); shift
+  if [[ "${1:-}" == -m && "${2:-}" == pip ]]; then
+    executable+=(-m pip)
+    shift 2
+  fi
   if declare -F _pkgrelay_check_client_update >/dev/null; then
     _pkgrelay_check_client_update || return $?
   fi
@@ -59,8 +63,24 @@ _pkgrelay_pip() {
     local cache_host="${PKGRELAY_URL#http://}"; cache_host="${cache_host%%/*}"; cache_host="${cache_host%%:*}"
     rewritten+=(--trusted-host "${cache_host}")
   fi
-  command "${executable}" "${rewritten[@]}"
+  command "${executable[@]}" "${rewritten[@]}"
 }
 
 pip() { _pkgrelay_pip pip "$@"; }
 pip3() { _pkgrelay_pip pip3 "$@"; }
+
+_pkgrelay_python() {
+  local executable="$1"; shift
+  if [[ "${1:-}" == -m && "${2:-}" == pip ]]; then
+    _pkgrelay_pip "$executable" "$@"
+  else
+    command "$executable" "$@"
+  fi
+}
+
+if ! declare -F python >/dev/null; then
+  function python { _pkgrelay_python python "$@"; }
+fi
+if ! declare -F python3 >/dev/null; then
+  function python3 { _pkgrelay_python python3 "$@"; }
+fi

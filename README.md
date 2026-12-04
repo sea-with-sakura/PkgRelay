@@ -111,6 +111,7 @@ conda create -n torch-env python=3.12 -c pytorch -c conda-forge
 
 # pip: default PyPI route
 pip install gpustat
+python -m pip install gpustat
 
 # pip: keep the official CUDA index; PkgRelay rewrites transport only
 pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
@@ -118,7 +119,7 @@ pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
 
 Do **not** manually replace `--index-url` with a gateway URL. The first request may fetch upstream; later clients receive the same file from the LAN cache.
 
-> **`python -m pip` and `python3 -m pip` are unsupported.** They bypass PkgRelay's Bash wrapper and therefore are not guaranteed to use the central cache, automatic client updates, or the version gate. Use `pip` or `pip3` consistently.
+With the PkgRelay client loaded in Bash, `python -m pip` and `python3 -m pip` use the selected Python environment and the same cache routing and version checks as `pip`. After the gateway publishes this update, existing clients should run `pip --version` to trigger the update, then open a new Bash session. An absolute interpreter path or a script that never loads the client calls Python directly.
 
 ## Cache lifecycle
 
