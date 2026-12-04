@@ -121,6 +121,8 @@ Do **not** manually replace `--index-url` with a gateway URL. The first request 
 
 With the PkgRelay client loaded in Bash, `python -m pip` and `python3 -m pip` use the selected Python environment and the same cache routing and version checks as `pip`. After the gateway publishes this update, existing clients should run `pip --version` to trigger the update, then open a new Bash session. An absolute interpreter path or a script that never loads the client calls Python directly.
 
+In a Bash session with the client loaded, existing commands such as `uv pip install gpustat`, `uv pip sync`, and `uv pip compile` automatically use the gateway. The wrapper only injects PkgRelay as the default index and keeps uv's local cache. `--offline` uses the existing local cache. Explicit `--default-index`, `--index-url`, and `--no-index` retain uv's command semantics, while HTTPS indexes are still routed through PkgRelay. Project commands such as `uv sync` and `uv run` also use the PkgRelay default index and continue to follow their `pyproject.toml` and `uv.lock`.
+
 ## Cache lifecycle
 
 ```mermaid

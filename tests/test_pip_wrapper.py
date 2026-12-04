@@ -43,12 +43,16 @@ def run_wrapped_command(tmp_path: Path, *args: str, update_status: int = 0):
         executable = bin_dir / name
         executable.write_text('#!/bin/bash\nprintf "%s\\n" "$0" "$@"\n')
         executable.chmod(0o755)
+    uv = bin_dir / "uv"
+    uv.write_text('#!/bin/bash\nprintf "%s\\n" "${UV_DEFAULT_INDEX:-}" "${UV_CACHE_DIR:-}" "$@"\n')
+    uv.chmod(0o755)
 
     return subprocess.run(
         ["bash", "-c", '''
 PKGRELAY_URL=http://gateway.test:45612
 PKGRELAY_CLIENT_DIR=/nonexistent
 PKGRELAY_CLIENT_ID=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+export UV_DEFAULT_INDEX=https://project.example/simple UV_CACHE_DIR=/existing-uv-cache
 source "$1"
 export PATH="$2:$PATH"
 update_status=$3
@@ -104,3 +108,41 @@ def test_other_python_modules_skip_the_wrapper(tmp_path):
         str(tmp_path / "selected environment" / "python3"), "-m", "http.server", "8080",
     ]
     assert result.stderr == ""
+
+
+@pytest.mark.parametrize("operation", ["install", "sync", "compile"])
+def test_uv_uses_gateway_and_keeps_local_cache(tmp_path, operation):
+    result = run_wrapped_command(tmp_path, "uv", "pip", operation, "requirements.txt")
+
+    assert result.returncode == 0
+    assert result.stderr == "checked version\n"
+    assert result.stdout.splitlines() == [
+        f"http://gateway.test:45612/client/{'a' * 32}/get/pypi/pypi/simple",
+        "/existing-uv-cache", "pip", operation, "requirements.txt",
+    ]
+
+
+def test_uv_offline_uses_same_cache_without_version_check(tmp_path):
+    result = run_wrapped_command(
+        tmp_path, "uv", "pip", "install", "--offline", "demo", update_status=42,
+    )
+
+    assert result.returncode == 0
+    assert result.stderr == ""
+    assert result.stdout.splitlines() == [
+        "https://project.example/simple",
+        "/existing-uv-cache", "pip", "install", "--offline", "demo",
+    ]
+
+
+def test_uv_rewrites_explicit_index_arguments_to_uv_gateway(tmp_path):
+    arguments = ["pip", "install", "--index-url", "https://private.example/simple", "demo"]
+    result = run_wrapped_command(tmp_path, "uv", *arguments, update_status=0)
+
+    assert result.returncode == 0
+    assert result.stderr == "checked version\n"
+    token = urlsafe_b64encode(b"https://private.example/simple").decode().rstrip("=")
+    assert result.stdout.splitlines() == [
+        "https://project.example/simple", "/existing-uv-cache", "pip", "install", "--index-url",
+        f"http://gateway.test:45612/client/{'a' * 32}/get/pypi/external/{token}/simple", "demo",
+    ]

@@ -120,6 +120,8 @@ pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
 
 加载了 PkgRelay 客户端的 Bash 支持 `python -m pip` 和 `python3 -m pip`，会用该命令选中的 Python 环境，并应用与 `pip` 相同的缓存和版本检查。已有客户端在网关发布新版后，先运行一次 `pip --version` 触发自动升级，再打开新的 Bash 终端。通过解释器绝对路径运行，或在未加载客户端的脚本里执行时，会直接调用 Python。
 
+在已加载客户端的 Bash 中，原有的 `uv pip install gpustat`、`uv pip sync` 和 `uv pip compile` 会自动接入网关。包装器只注入 PkgRelay 默认索引，保留 uv 的本地缓存。`--offline` 会从已有本地缓存查找包。显式 `--default-index`、`--index-url` 或 `--no-index` 会保留 uv 的命令语义，HTTPS 索引仍会经由 PkgRelay。项目级的 `uv sync` 和 `uv run` 也会自动使用 PkgRelay 默认索引，并继续按 `pyproject.toml` 和 `uv.lock` 执行。
+
 ## 缓存生命周期
 
 ```mermaid

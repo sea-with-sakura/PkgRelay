@@ -84,3 +84,61 @@ fi
 if ! declare -F python3 >/dev/null; then
   function python3 { _pkgrelay_python python3 "$@"; }
 fi
+
+_pkgrelay_uv_is_network_command() {
+  local command="" operation="" argument
+  for argument in "$@"; do
+    if [[ -z "$command" ]]; then
+      case "$argument" in
+        pip|tool) command="$argument" ;;
+        sync|run|lock|add|remove|export) return 0 ;;
+      esac
+    elif [[ "$command" == pip || "$command" == tool ]]; then
+      operation="$argument"
+      break
+    fi
+  done
+  case "$command" in
+    pip) [[ "$operation" == install || "$operation" == sync || "$operation" == compile ]] ;;
+    sync|run|lock|add|remove|export) return 0 ;;
+    tool) [[ "$operation" == install || "$operation" == run || "$operation" == upgrade ]] ;;
+    *) return 1 ;;
+  esac
+}
+
+function uv {
+  local -a rewritten=() argument next_url replacement
+  local offline="${UV_OFFLINE:-}" has_index=0 network=0 pending_index=0
+  _pkgrelay_uv_is_network_command "${1:-}" "${2:-}" && network=1
+  for argument in "$@"; do
+    if [[ "$pending_index" == 1 ]]; then
+      replacement=$(_pkgrelay_rewrite_pypi_url "$argument")
+      rewritten+=("$replacement")
+      pending_index=0
+      continue
+    fi
+    case "$argument" in
+      --offline) offline=true; rewritten+=("$argument") ;;
+      --no-index) has_index=1; rewritten+=("$argument") ;;
+      --default-index|--index-url|-i)
+        has_index=1; pending_index=1; rewritten+=("$argument") ;;
+      --default-index=*|--index-url=*)
+        has_index=1
+        next_url="${argument#*=}"
+        replacement=$(_pkgrelay_rewrite_pypi_url "$next_url")
+        rewritten+=("${argument%%=*}=${replacement}")
+        ;;
+      *) rewritten+=("$argument") ;;
+    esac
+  done
+  if [[ "$offline" != true && "$offline" != 1 && "$network" == 1 ]] && declare -F _pkgrelay_check_client_update >/dev/null; then
+    _pkgrelay_check_client_update || return $?
+  fi
+  if [[ "$offline" != true && "$offline" != 1 && "$network" == 1 && "$has_index" == 0 ]]; then
+    UV_DEFAULT_INDEX="${_pkgrelay_route_base}/get/pypi/pypi/simple" command uv "${rewritten[@]}"
+  else
+    command uv "${rewritten[@]}"
+  fi
+}
+
+pkgrelay-uv() { uv "$@"; }
