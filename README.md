@@ -30,7 +30,7 @@ PkgRelay makes the gateway the durable package cache. Conda and pip still resolv
 - **External pip indexes** — CUDA commands keep their original `--index-url`; the client rewrites their transport path through PkgRelay.
 - **Streaming cache misses** — large wheels are forwarded while the gateway writes them to cache.
 - **Transient client downloads** — supported `pip`/`pip3` commands do not retain a cache; Conda uses and removes a dedicated staging directory after package operations.
-- **Fast cache hits** — cached Blobs are handed to a dedicated static delivery process; first misses still stream through the gateway.
+- **Fast cache hits** — Nginx serves cached Blobs directly while first misses stream through the gateway.
 - **Web console** — browse cache pools, Conda channels, package files, size, hit counts, and usage.
 - **Usage summary** — aggregate package downloads, LAN distribution, hit rate, and avoided upstream traffic by machine and user.
 
@@ -73,16 +73,18 @@ docker compose up -d --build
 curl http://127.0.0.1:45612/healthz
 ```
 
-Open the web console at `http://<gateway-ip>:45612/`.
+The service listens on `127.0.0.1:45612` by default. Point your reverse proxy at `http://127.0.0.1:45612` and use that site for both the web console and package downloads.
 
-The default Compose file mounts central data at `/data_panel/pkgrelay/cache`. Change that host path in `docker-compose.yml` if your storage layout differs. The gateway and static delivery process use Linux Docker host networking to avoid bridge/NAT limits; clients still configure only port `45612` and follow cache-hit redirects automatically.
+The default Compose file mounts central data at `/data_panel/pkgrelay/cache`. If your storage layout differs, update both the gateway and Nginx mounts in `docker-compose.yml`. Nginx serves `/blobs/` directly on `45612` and forwards other requests to FastAPI over a Unix socket.
+
+When upgrading a two-port deployment, run `./rebuild.sh` and remove the reverse proxy's `/blobs` rule targeting `45613` (`pkgrelay-blobs` in Lucky) in the same maintenance window. Keep the site's root rule targeting `45612` and verify a cached download through the site.
 
 ## Client setup
 
 Run once for each user in a Bash session:
 
 ```bash
-wget -qO /tmp/setenv.sh http://<gateway-ip>:45612/bootstrap/setenv.sh && bash /tmp/setenv.sh && exec bash -l
+wget -qO /tmp/setenv.sh https://<gateway-hostname>/bootstrap/setenv.sh && bash /tmp/setenv.sh && exec bash -l
 ```
 
 Choose **Install**. PkgRelay backs up the original user `.condarc` once and restores it on **Uninstall**. It also creates a random telemetry-only client id and registers the current machine and user; existing clients can run this command once again to enable usage reporting.

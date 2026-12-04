@@ -131,8 +131,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     client_sync = ClientSync(settings, store)
     required_client_version = os.environ.get("PKGRELAY_CLIENT_VERSION", "dev")
     static_delivery_port = int(os.environ.get("PKGRELAY_STATIC_DELIVERY_PORT", "0") or 0)
-    static_delivery_url = os.environ.get("PKGRELAY_STATIC_DELIVERY_URL", "").rstrip("/")
-    if static_delivery_url:
+    static_delivery_url = os.environ.get("PKGRELAY_STATIC_DELIVERY_URL", "")
+    if static_delivery_url and static_delivery_url != "/":
+        static_delivery_url = static_delivery_url.rstrip("/")
         parsed_static_url = urlsplit(static_delivery_url)
         if (
             parsed_static_url.scheme not in {"http", "https"}
@@ -206,7 +207,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             redirect_headers = dict(headers)
             redirect_headers.pop("Content-Length", None)
             return RedirectResponse(
-                f"{delivery_origin}/blobs/{result.record.pool}/{result.record.sha256}",
+                f"{delivery_origin.rstrip('/')}/blobs/{result.record.pool}/{result.record.sha256}",
                 status_code=307,
                 headers=redirect_headers,
             )

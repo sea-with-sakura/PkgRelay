@@ -1,6 +1,7 @@
 from pathlib import Path
 import re
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app.config import Settings, SourceConfig
@@ -82,10 +83,9 @@ def test_static_conda_channel_serves_a_cached_package(tmp_path: Path):
     assert response.headers["content-length"] == "4"
 
 
-def test_cached_package_redirects_to_static_delivery_url(tmp_path: Path, monkeypatch):
-    monkeypatch.setenv(
-        "PKGRELAY_STATIC_DELIVERY_URL", "https://pkgrelay.semi.sakuracloud.top"
-    )
+@pytest.mark.parametrize("delivery_url", ["/", "https://pkgrelay.semi.sakuracloud.top"])
+def test_cached_package_redirects_to_static_delivery_url(tmp_path: Path, monkeypatch, delivery_url: str):
+    monkeypatch.setenv("PKGRELAY_STATIC_DELIVERY_URL", delivery_url)
     settings = Settings(
         cache_dir=tmp_path / "cache",
         import_roots=(),
@@ -107,7 +107,7 @@ def test_cached_package_redirects_to_static_delivery_url(tmp_path: Path, monkeyp
 
     assert response.status_code == 307
     assert response.headers["location"] == (
-        f"https://pkgrelay.semi.sakuracloud.top/blobs/{record.pool}/{record.sha256}"
+        f"{delivery_url.rstrip('/')}/blobs/{record.pool}/{record.sha256}"
     )
     assert response.headers["content-length"] == "0"
 

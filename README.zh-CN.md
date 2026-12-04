@@ -29,7 +29,7 @@ PkgRelay 将可下载包的长期缓存集中在一个网关。Conda 与 pip 继
 - **支持外部 pip 索引**：PyTorch CUDA 等 `--index-url` 保持原样书写，由客户端经网关转发。
 - **大文件边传边存**：首次下载 wheel 时，网关立即向 pip 转发，同时写入中央缓存。
 - **客户端不保留新的下载缓存**：pip 禁用本地 cache；Conda 使用临时目录，复制进环境后清理。
-- **高吞吐命中分发**：命中 Blob 自动转交给专用静态分发进程；首次未命中仍保持边下载边转发。
+- **高吞吐命中分发**：Nginx 直接发送命中的 Blob，首次未命中仍保持边下载边转发。
 - **Web 控制台**：浏览 Conda Channel、包文件、缓存大小、命中次数与使用汇总。
 - **使用汇总**：按机器与用户汇总包下载、内网分发量、命中率和节省的外网流量。
 
@@ -72,16 +72,18 @@ docker compose up -d --build
 curl http://127.0.0.1:45612/healthz
 ```
 
-Web 控制台地址为 `http://<网关IP>:45612/`。
+默认监听 `127.0.0.1:45612`。反向代理只需把站点转发到 `http://127.0.0.1:45612`，Web 控制台和客户端下载使用同一个站点地址。
 
-默认 Compose 配置将中央数据挂载到宿主机 `/data_panel/pkgrelay/cache`。若存储位置不同，请先修改 `docker-compose.yml` 中的宿主机路径。网关与静态分发进程采用 Linux Docker 的 host network 以避免 bridge/NAT 限制缓存分发速度；客户端仍只配置并访问 `45612`，命中包的内部跳转由工具自动处理。
+默认 Compose 配置将中央数据挂载到宿主机 `/data_panel/pkgrelay/cache`。若存储位置不同，请同步修改 `docker-compose.yml` 中网关和 Nginx 的挂载路径。Nginx 在 `45612` 直接分发 `/blobs/`，其余请求通过 Unix Socket 交给 FastAPI。
+
+从双端口版本迁移时，安排同一个维护窗口执行 `./rebuild.sh` 并删除反向代理里指向 `45613` 的 `/blobs` 规则（Lucky 中为 `pkgrelay-blobs`）。保留指向 `45612` 的站点根路径规则，并通过该站点验证缓存包下载。
 
 ## 客户端接入
 
 每台机器、每个用户在 Bash 中执行一次：
 
 ```bash
-wget -qO /tmp/setenv.sh http://<网关IP>:45612/bootstrap/setenv.sh && bash /tmp/setenv.sh && exec bash -l
+wget -qO /tmp/setenv.sh https://<网关域名>/bootstrap/setenv.sh && bash /tmp/setenv.sh && exec bash -l
 ```
 
 选择 **Install** 即可。安装器会在首次运行时备份用户原有 `.condarc`；选择 **Uninstall** 时恢复。安装时会生成一个仅用于网关统计的随机客户端标识，并登记当前机器名和用户名；已有客户端重新执行一次本命令即可启用使用统计。
