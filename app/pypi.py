@@ -88,9 +88,7 @@ class PypiGateway:
         self.pytorch_wheel_mirror = pytorch_wheel_mirror
         self._rendered_indexes: OrderedDict[tuple[str, ...], str] = OrderedDict()
         self._max_rendered_indexes = 8
-        # SQLite has one shared connection.  Parsing and HTML construction can
-        # run concurrently, but link registration must retain one short,
-        # ordered database critical section.
+        # SQLite allows one writer at a time while index parsing runs concurrently.
         self._link_registration_lock = threading.Lock()
 
     @staticmethod
@@ -195,6 +193,12 @@ class PypiGateway:
             if imported_links:
                 return self._render(source, project, imported_links, base_url, route_prefix), "HIT"
             raise
+        cache_key = (source.name, project, base_url, route_prefix, result.record.sha256, result.record.final_url)
+        if not imported_links:
+            cached_html = self._rendered_indexes.get(cache_key)
+            if cached_html is not None:
+                self._rendered_indexes.move_to_end(cache_key)
+                return cached_html, result.cache_status
         # Large PEP 503 pages (notably numpy and pillow) can contain thousands
         # of links.  Keep their CPU-bound parsing and rewriting off Uvicorn's
         # event loop so one dependency index cannot delay other pip requests
@@ -205,12 +209,6 @@ class PypiGateway:
         # same filename; other upstream versions remain available to pip.
         imported_filenames = {link.filename for link in imported_links}
         links = imported_links + [link for link in upstream_links if link.filename not in imported_filenames]
-        cache_key = (source.name, project, base_url, route_prefix, result.record.sha256)
-        if not imported_links:
-            cached_html = self._rendered_indexes.get(cache_key)
-            if cached_html is not None:
-                self._rendered_indexes.move_to_end(cache_key)
-                return cached_html, result.cache_status
         rendered = await asyncio.to_thread(self._render, source, project, links, base_url, route_prefix)
         if not imported_links:
             self._rendered_indexes[cache_key] = rendered

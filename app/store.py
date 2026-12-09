@@ -4,6 +4,7 @@ import hashlib
 import os
 import sqlite3
 import time
+from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Iterable, Iterator
@@ -484,14 +485,16 @@ class CacheStore:
         ]
         if not rows:
             return
-        self.db.executemany(
-            """INSERT INTO pypi_links (source_id, token, project, upstream_url, cache_path, filename)
-               VALUES (?, ?, ?, ?, ?, ?)
-               ON CONFLICT(source_id, token) DO UPDATE SET
-               project=excluded.project, cache_path=excluded.cache_path, filename=excluded.filename""",
-            rows,
-        )
-        self.db.commit()
+        # Index rendering runs in worker threads alongside the gateway's transactions.
+        with closing(sqlite3.connect(self.root / "metadata.sqlite3")) as db, db:
+            db.execute("PRAGMA synchronous=NORMAL")
+            db.executemany(
+                """INSERT INTO pypi_links (source_id, token, project, upstream_url, cache_path, filename)
+                   VALUES (?, ?, ?, ?, ?, ?)
+                   ON CONFLICT(source_id, token) DO UPDATE SET
+                   project=excluded.project, cache_path=excluded.cache_path, filename=excluded.filename""",
+                rows,
+            )
 
     def get_pypi_link(self, source_id: str, token: str) -> sqlite3.Row | None:
         return self.db.execute(

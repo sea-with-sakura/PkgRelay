@@ -2,6 +2,7 @@ import asyncio
 import re
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -63,7 +64,22 @@ def test_pytorch_wheel_uses_mirror_and_falls_back(tmp_path: Path, monkeypatch, m
     assert requests == [mirror + path] + ([official_url] if mirror_status != 200 else [])
 
 
-def test_pypi_index_refreshes_after_ttl_and_honors_explicit_revalidation(tmp_path: Path):
+def test_pypi_link_registration_does_not_commit_the_gateway_transaction(tmp_path: Path):
+    store = CacheStore(tmp_path)
+    try:
+        store.db.execute("BEGIN")
+        with ThreadPoolExecutor(max_workers=1) as worker:
+            token = worker.submit(
+                store.register_pypi_link, "pypi", "demo", "https://files.example/demo.whl", "demo.whl", "demo.whl",
+            ).result()
+        assert store.db.in_transaction
+        store.db.rollback()
+        assert store.get_pypi_link("pypi", token) is not None
+    finally:
+        store.close()
+
+
+def test_pypi_index_refreshes_after_ttl_and_honors_explicit_revalidation(tmp_path: Path, monkeypatch):
     class MutableIndexHandler(BaseHTTPRequestHandler):
         def do_GET(self):  # noqa: N802
             if self.path != "/simple/demo/":
@@ -105,6 +121,12 @@ def test_pypi_index_refreshes_after_ttl_and_honors_explicit_revalidation(tmp_pat
             assert first.status_code == 200
             assert "demo-1.0.whl" in first.text
             assert first.headers["x-cache"] == "MISS"
+
+            with monkeypatch.context() as patch:
+                patch.setattr(PypiGateway, "_parse_index", lambda *_: pytest.fail("Rendered index was reparsed"))
+                cached = client.get("/get/pypi/pypi/simple/demo/")
+                assert cached.headers["x-cache"] == "HIT"
+                assert cached.text == first.text
 
             # TTL expiry causes a conditional upstream request without any
             # client cache directive.  A 304 renews fetched_at, not access time.
