@@ -127,7 +127,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         {**{name: source.pool for name, source in settings.sources.items()}, "import-conda": "conda", PIP_IMPORT_SOURCE: "pip"},
     )
     gateway = Gateway(store)
-    pypi_gateway = PypiGateway(store, gateway, settings.sources)
+    pypi_gateway = PypiGateway(store, gateway, settings.sources, pytorch_wheel_mirror=settings.pytorch_wheel_mirror)
     client_sync = ClientSync(settings, store)
     required_client_version = os.environ.get("PKGRELAY_CLIENT_VERSION", "dev")
     static_delivery_port = int(os.environ.get("PKGRELAY_STATIC_DELIVERY_PORT", "0") or 0)

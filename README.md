@@ -167,6 +167,8 @@ sources:
 
 Package archives remain immutable once cached. Conda and PyPI index metadata refresh after their configured TTL, using HTTP validators where available.
 
+Set `pytorch_wheel_mirror: https://mirrors.cernet.edu.cn/pytorch` at the top level of `config.yaml` to try the CERNET mirror first for uncached PyTorch wheels. PkgRelay falls back to the official wheel URL if the mirror is missing the file or is unavailable. Clients keep using their original PyTorch index URL.
+
 ## Import existing packages
 
 Run on the gateway host. The source directory is never changed.

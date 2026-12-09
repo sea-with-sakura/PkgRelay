@@ -78,10 +78,14 @@ class _SimplePageParser(HTMLParser):
 class PypiGateway:
     """PEP 503 HTML proxy backed by the shared artifact store."""
 
-    def __init__(self, store: CacheStore, gateway: Gateway, sources: dict[str, SourceConfig] | None = None):
+    def __init__(
+        self, store: CacheStore, gateway: Gateway, sources: dict[str, SourceConfig] | None = None,
+        *, pytorch_wheel_mirror: str | None = None,
+    ):
         self.store = store
         self.gateway = gateway
         self.sources = sources or {}
+        self.pytorch_wheel_mirror = pytorch_wheel_mirror
         self._rendered_indexes: OrderedDict[tuple[str, ...], str] = OrderedDict()
         self._max_rendered_indexes = 8
         # SQLite has one shared connection.  Parsing and HTML construction can
@@ -93,6 +97,20 @@ class PypiGateway:
     def _artifact_path(upstream_url: str, filename: str) -> str:
         digest = hashlib.sha256(_url_without_fragment(upstream_url).encode()).hexdigest()
         return f"pypi/files/{digest}/{filename}"
+
+    def _wheel_mirror_url(self, upstream_url: str) -> str | None:
+        if not self.pytorch_wheel_mirror:
+            return None
+        url = urlsplit(upstream_url)
+        if (
+            url.scheme == "https"
+            and url.netloc in {"download.pytorch.org", "download-r2.pytorch.org"}
+            and url.path.startswith("/whl/")
+            and url.path.endswith(".whl")
+            and not url.query
+        ):
+            return f"{self.pytorch_wheel_mirror}{url.path}"
+        return None
 
     def _render(
         self, source: SourceConfig, project: str, links: list[SimpleLink], base_url: str,
@@ -205,11 +223,12 @@ class PypiGateway:
         link = self.store.get_pypi_link(source.name, token)
         if not link:
             raise PackageNotFound("Unknown or expired package link")
+        upstream_url = str(link["upstream_url"])
         return await self.gateway.get_url(
             source,
             str(link["cache_path"]),
-            str(link["upstream_url"]),
-            metadata=False,
+            upstream_url,
+            mirror_url=self._wheel_mirror_url(upstream_url),
         )
 
     async def artifact_streaming(
@@ -218,8 +237,10 @@ class PypiGateway:
         link = self.store.get_pypi_link(source.name, token)
         if not link:
             raise PackageNotFound("Unknown or expired package link")
+        upstream_url = str(link["upstream_url"])
         return await self.gateway.get_url_streaming(
             source,
             str(link["cache_path"]),
-            str(link["upstream_url"]),
+            upstream_url,
+            mirror_url=self._wheel_mirror_url(upstream_url),
         )

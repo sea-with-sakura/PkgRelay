@@ -166,6 +166,8 @@ sources:
 
 包归档一旦缓存即视为不可变；Conda / PyPI 索引元数据在 TTL 到期后刷新，并尽可能使用 ETag、Last-Modified 验证。
 
+可在 `config.yaml` 顶层设置 `pytorch_wheel_mirror: https://mirrors.cernet.edu.cn/pytorch`，让 PkgRelay 在 PyTorch wheel 未命中缓存时优先从教育网镜像下载。镜像缺包或不可用时回退到官方 wheel 链接。客户端继续使用原来的 PyTorch 索引地址。
+
 ## 导入已有包
 
 在网关宿主机执行，原目录不会被修改：

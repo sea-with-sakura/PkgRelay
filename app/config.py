@@ -35,6 +35,7 @@ class Settings:
     client_sync_max_upload_bytes: int = 20 * 1024 * 1024 * 1024
     client_conda_channels: tuple[str, ...] = ()
     client_conda_channel_priority: str = "strict"
+    pytorch_wheel_mirror: str | None = None
 
     @property
     def database_path(self) -> Path:
@@ -149,6 +150,13 @@ def load_settings(path: str | Path | None = None) -> Settings:
     if channel_priority not in {"strict", "flexible", "disabled"}:
         raise ConfigurationError("client_conda.channel_priority must be strict, flexible or disabled")
 
+    pytorch_wheel_mirror = raw.get("pytorch_wheel_mirror")
+    if pytorch_wheel_mirror is not None:
+        pytorch_wheel_mirror = _validate_upstream(pytorch_wheel_mirror)
+        mirror = urlparse(pytorch_wheel_mirror)
+        if mirror.scheme != "https" or mirror.username is not None or mirror.query or mirror.fragment:
+            raise ConfigurationError("pytorch_wheel_mirror must be an HTTPS base URL without credentials, query or fragment")
+
     return Settings(
         cache_dir=cache_dir,
         sources=sources,
@@ -157,4 +165,5 @@ def load_settings(path: str | Path | None = None) -> Settings:
         client_sync_max_upload_bytes=client_sync_max_upload_bytes,
         client_conda_channels=tuple(client_channels),
         client_conda_channel_priority=channel_priority,
+        pytorch_wheel_mirror=pytorch_wheel_mirror,
     )

@@ -5,6 +5,8 @@ import time
 from http.server import BaseHTTPRequestHandler, SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import httpx
+import pytest
 from fastapi.testclient import TestClient
 
 from app.config import Settings, SourceConfig
@@ -17,6 +19,48 @@ from app.store import CacheStore
 class QuietHandler(SimpleHTTPRequestHandler):
     def log_message(self, format, *args):  # noqa: A003
         pass
+
+
+@pytest.mark.parametrize("method, mirror_status", [("GET", 200), ("GET", 404), ("HEAD", 200), ("HEAD", 403)])
+def test_pytorch_wheel_uses_mirror_and_falls_back(tmp_path: Path, monkeypatch, method, mirror_status):
+    path = "/whl/cu128/demo-1.0%2Bcu128-py3-none-any.whl"
+    official_url = "https://download-r2.pytorch.org" + path
+    mirror = "https://mirror.example/pytorch"
+    requests: list[str] = []
+    data = b"wheel data"
+
+    def fetch(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        requests.append(url)
+        if url == mirror + path and mirror_status != 200:
+            return httpx.Response(mirror_status)
+        assert url in {mirror + path, official_url}
+        return httpx.Response(200, content=data)
+
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kwargs: real_client(transport=httpx.MockTransport(fetch), **kwargs))
+    monkeypatch.delenv("PKGRELAY_STATIC_DELIVERY_URL", raising=False)
+    settings = Settings(
+        cache_dir=tmp_path, import_roots=(), pytorch_wheel_mirror=mirror,
+        sources={"pypi": SourceConfig("pypi", ("https://pypi.org",), kind="pypi")},
+    )
+    app = create_app(settings)
+    store = app.state.store
+    filename = "demo-1.0+cu128-py3-none-any.whl"
+    cache_path = PypiGateway._artifact_path(official_url, filename)
+    source = store.ensure_dynamic_pypi_source("https://download.pytorch.org/whl/cu128")["source_id"]
+    token = store.register_pypi_link(source, "demo", official_url, cache_path, filename)
+    with TestClient(app) as client:
+        url = f"/get/pypi/{source}/files/{token}/{filename}"
+        response = client.request(method, url)
+        assert response.status_code == 200
+        assert response.headers["x-cache"] == "MISS"
+        assert response.content == (data if method == "GET" else b"")
+        hit = client.get(url)
+        assert hit.headers["x-cache"] == "HIT"
+        assert hit.content == data
+
+    assert requests == [mirror + path] + ([official_url] if mirror_status != 200 else [])
 
 
 def test_pypi_index_refreshes_after_ttl_and_honors_explicit_revalidation(tmp_path: Path):

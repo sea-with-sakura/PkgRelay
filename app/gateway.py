@@ -109,7 +109,8 @@ class Gateway:
             return await self._fetch(source, path, metadata, record, target, urls)
 
     async def get_url(
-        self, source: SourceConfig, requested_path: str, upstream_url: str, metadata: bool = False
+        self, source: SourceConfig, requested_path: str, upstream_url: str, metadata: bool = False,
+        *, mirror_url: str | None = None,
     ) -> CacheResult:
         path = normalise_path(requested_path)
         target = self.store.file_path(source.name, path)
@@ -123,15 +124,22 @@ class Gateway:
             if target.is_file() and record and self._fresh(record, metadata, source):
                 self.store.touch(source.name, path)
                 return CacheResult(target, self.store.get(source.name, path), "HIT")  # type: ignore[arg-type]
-            reused = self._reuse_by_url(source, path, metadata, ((upstream_url, upstream_url),))
+            reused = self._reuse_by_url(
+                source, path, metadata, tuple((url, url) for url in (upstream_url, mirror_url) if url)
+            )
             if reused:
                 return reused
+            if mirror_url:
+                try:
+                    return await self._fetch(source, path, metadata, record, target, ((mirror_url, mirror_url),))
+                except (PackageNotFound, UpstreamUnavailable):
+                    pass
             return await self._fetch(
                 source, path, metadata, record, target, ((upstream_url, upstream_url),)
             )
 
     async def get_url_streaming(
-        self, source: SourceConfig, requested_path: str, upstream_url: str
+        self, source: SourceConfig, requested_path: str, upstream_url: str, *, mirror_url: str | None = None,
     ) -> CacheResult | StreamingCacheResult:
         """Get a non-metadata URL, streaming an uncached upstream response.
 
@@ -155,9 +163,16 @@ class Gateway:
             if target.is_file() and record:
                 self.store.touch(source.name, path)
                 return CacheResult(target, self.store.get(source.name, path), "HIT")  # type: ignore[arg-type]
-            reused = self._reuse_by_url(source, path, False, ((upstream_url, upstream_url),))
+            reused = self._reuse_by_url(
+                source, path, False, tuple((url, url) for url in (upstream_url, mirror_url) if url)
+            )
             if reused:
                 return reused
+            if mirror_url:
+                try:
+                    return await self._open_stream(source, path, mirror_url, lock)
+                except (PackageNotFound, UpstreamUnavailable):
+                    pass
             return await self._open_stream(source, path, upstream_url, lock)
         except BaseException:
             lock.release()

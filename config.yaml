@@ -1,4 +1,5 @@
 cache_dir: ./data
+pytorch_wheel_mirror: https://mirrors.nju.edu.cn/pytorch
 
 # Trusted LAN clients may register/upload their own package archives before
 # safely pruning local caches. Put this service behind network ACLs or TLS in

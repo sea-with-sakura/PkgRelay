@@ -1,6 +1,9 @@
 # Each source is a Conda channel or a PyPI Simple API namespace. Keep different
 # logical origins separate: a fallback here is only a replica of that origin.
 cache_dir: ./data
+# Optional mirror for wheel files linked by download.pytorch.org. The mirror
+# serves the same /whl/ paths beneath this base. The official URL is the fallback.
+# pytorch_wheel_mirror: https://mirrors.cernet.edu.cn/pytorch
 # A user may use any path beneath an allowed HTTPS host as --index-url. The
 # gateway records that path as a dynamic shared source on first use.
 client_sync:
